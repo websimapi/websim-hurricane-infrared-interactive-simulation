@@ -156,8 +156,24 @@ intensityInput.addEventListener('input', (e) => {
 btn.addEventListener('click', async () => {
   status.textContent = 'Fetching data...';
   try {
-    // 1) Get RainViewer map metadata
-    const metaResp = await fetch('https://api.rainviewer.com/public/weather-maps.json');
+    // helper to attempt direct fetch, then retry through AllOrigins proxy if CORS error
+    async function fetchWithCors(url, opts = {}) {
+      try {
+        const resp = await fetch(url, opts);
+        if (!resp.ok) throw new Error('Network response not ok');
+        return resp;
+      } catch (err) {
+        // fallback to proxy
+        const proxy = 'https://api.allorigins.win/raw?url=';
+        const proxied = proxy + encodeURIComponent(url);
+        const resp2 = await fetch(proxied, opts);
+        if (!resp2.ok) throw new Error('Proxy fetch failed');
+        return resp2;
+      }
+    }
+    
+    // 1) Get RainViewer map metadata (with CORS-safe helper)
+    const metaResp = await fetchWithCors('https://api.rainviewer.com/public/weather-maps.json');
     const meta = await metaResp.json();
 
     // find first radar layer with frames
@@ -176,14 +192,28 @@ btn.addEventListener('click', async () => {
 
     status.textContent = 'Loading latest tile...';
 
-    // 2) load the tile image
-    await new Promise((res,rej) => {
+    // 2) load the tile image (fetch blob, fallback via proxy on CORS)
+    try {
+      const imgResp = await fetchWithCors(tileUrl, { mode: 'cors' });
+      const blob = await imgResp.blob();
+      const objUrl = URL.createObjectURL(blob);
       tileImg = new Image();
       tileImg.crossOrigin = 'anonymous';
-      tileImg.onload = () => res();
-      tileImg.onerror = (e) => rej(e);
+      await new Promise((res, rej) => {
+        tileImg.onload = () => { URL.revokeObjectURL(objUrl); res(); };
+        tileImg.onerror = (e) => { URL.revokeObjectURL(objUrl); rej(e); };
+        tileImg.src = objUrl;
+      });
+    } catch (imgErr) {
+      // final fallback: attempt direct image src (may still fail on strict CORS)
+      tileImg = new Image();
+      tileImg.crossOrigin = "anonymous";
       tileImg.src = tileUrl;
-    });
+      await new Promise((res) => {
+        tileImg.onload = res;
+        setTimeout(res, 1500); // don't hang forever
+      });
+    }
 
     status.textContent = 'Analyzing with AI...';
 
