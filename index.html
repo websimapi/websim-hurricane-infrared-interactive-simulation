@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Hurricane Infrared Simulation</title>
   <link rel="stylesheet" href="styles.css" />
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script type="importmap">
   {
     "imports": {
@@ -12,6 +14,8 @@
     }
   }
   </script>
+  <!-- Leaflet JS (module-safe use via classic script) -->
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body>
   <main class="app">
@@ -27,8 +31,13 @@
       </div>
     </header>
 
-    <section class="canvas-wrap">
-      <canvas id="ir-canvas" width="800" height="800" aria-label="Infrared hurricane simulation"></canvas>
+    <!-- Add map + canvas side by side -->
+    <section class="map-canvas">
+      <div id="map" aria-label="Map area (click to set simulation center)"></div>
+
+      <div class="canvas-wrap">
+        <canvas id="ir-canvas" width="800" height="800" aria-label="Infrared hurricane simulation"></canvas>
+      </div>
     </section>
 
     <section class="info">
@@ -45,4 +54,3 @@
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
 </body>
 </html>
-

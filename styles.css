@@ -63,13 +63,41 @@ small#status{color:var(--muted);margin-left:6px}
   margin-bottom:12px;
 }
 
+/* new: layout for map + canvas */
+.map-canvas{
+  display:grid;
+  grid-template-columns: 1fr 1fr;
+  gap:12px;
+  align-items:start;
+  margin-bottom:12px;
+}
+
+/* map styling */
+#map{
+  width:100%;
+  min-height:320px;
+  border-radius:8px;
+  overflow:hidden;
+  background:#e6eef8;
+  box-shadow: 0 1px 0 rgba(0,0,0,0.04) inset;
+}
+
+/* ensure canvas remains responsive in grid */
 canvas{
   background:#000;
   display:block;
   border-radius:6px;
   width:100%;
-  max-width:800px;
+  max-width:100%;
   height:auto;
+}
+
+/* small helper text inside map (overlay) */
+.map-hint{
+  position:relative;
+  font-size:13px;
+  color:var(--muted);
+  margin-top:6px;
 }
 
 .info{
@@ -80,4 +108,3 @@ canvas{
 
 pre{margin:0;white-space:pre-wrap;color:var(--muted)}
 footer{margin-top:8px;color:var(--muted);font-size:13px}
-

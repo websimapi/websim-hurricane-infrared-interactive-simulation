@@ -17,7 +17,9 @@ let simulationParams = {
   eyewallRadius: 0.12,
   rotationSpeed: 0.02, // radians/sec
   coldCoreShift: 0.0,
-  intensity: 1.0
+  intensity: 1.0,
+  mapCenter: null, // {lat, lng}
+  mapZoom: null
 };
 
 // helper: draw color-mapped tile into canvas with simple IR colormap
@@ -207,6 +209,56 @@ intensityInput.addEventListener('input', (e) => {
   simulationParams.intensity = parseFloat(e.target.value);
 });
 
+// initialize Leaflet map when script runs (Leaflet loaded via script tag)
+let mapReady = false;
+function initMap(){
+  try {
+    const mapEl = document.getElementById('map');
+    const map = L.map(mapEl, { center: [20, -60], zoom: 4, zoomControl: true });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    // show a crosshair marker for the simulation center
+    const cross = L.circleMarker(map.getCenter(), { radius: 6, color: '#ff6666', weight: 2, fillOpacity: 0.4 });
+    cross.addTo(map);
+
+    function updateCrossAt(latlng){
+      cross.setLatLng(latlng);
+      simulationParams.mapCenter = { lat: latlng.lat, lng: latlng.lng };
+      simulationParams.mapZoom = map.getZoom();
+      // map bounds to normalized canvas coords: map bounds define 0..1
+      const bounds = map.getBounds();
+      const sw = bounds.getSouthWest();
+      const ne = bounds.getNorthEast();
+      // normalize: x = (lng - sw.lng)/(ne.lng - sw.lng), y = (ne.lat - lat)/(ne.lat - sw.lat)
+      const nx = (latlng.lng - sw.lng) / (ne.lng - sw.lng || 1);
+      const ny = (ne.lat - latlng.lat) / (ne.lat - sw.lat || 1);
+      simulationParams.center.x = clamp(nx, 0.0, 1.0);
+      simulationParams.center.y = clamp(ny, 0.0, 1.0);
+      aiOutput.textContent = `Map center set: ${latlng.lat.toFixed(3)}, ${latlng.lng.toFixed(3)}\nSimulation center (normalized): ${simulationParams.center.x.toFixed(3)}, ${simulationParams.center.y.toFixed(3)}\n\n` + aiOutput.textContent;
+    }
+
+    // click to set center
+    map.on('click', (ev) => {
+      updateCrossAt(ev.latlng);
+    });
+
+    // keep crosshair in sync when map moves to reflect current map center
+    map.on('moveend', () => {
+      const c = map.getCenter();
+      updateCrossAt(c);
+    });
+
+    // initialize cross at initial center
+    updateCrossAt(map.getCenter());
+    mapReady = true;
+  } catch (err){
+    console.warn('Leaflet init failed', err);
+  }
+}
+initMap();
+
 // MAIN: fetch realtime frames and ask AI to analyze them to refine simulation params
 btn.addEventListener('click', async () => {
   status.textContent = 'Fetching data...';
@@ -278,6 +330,7 @@ btn.addEventListener('click', async () => {
     if (typeof websim !== 'undefined' && websim.chat && typeof websim.chat.completions.create === 'function'){
       try {
         // prepare a concise description for the model
+        const mapInfo = simulationParams.mapCenter ? `Map center: ${simulationParams.mapCenter.lat.toFixed(4)}, ${simulationParams.mapCenter.lng.toFixed(4)} at zoom ${simulationParams.mapZoom}` : 'No map center selected';
         const userPrompt = `
 Analyze RainViewer radar metadata and produce a JSON with:
 {
@@ -288,6 +341,7 @@ Analyze RainViewer radar metadata and produce a JSON with:
   "notes": string
 }
 Context: Frames available: ${frames.length}. Latest frame timestamp: ${time}.
+Map context: ${mapInfo}
 Constraints: Respond only with valid JSON.
 `;
 
