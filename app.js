@@ -124,16 +124,17 @@ animId = requestAnimationFrame(animate);
 
 // responsive canvas sizing
 function resizeCanvas(){
-  const rect = canvas.getBoundingClientRect();
+  // compute a stable square CSS size based on parent width (fallback to window)
+  const parentW = (canvas.parentElement && canvas.parentElement.clientWidth) || Math.min(window.innerWidth - 48, 800);
+  const cssSize = Math.max(120, Math.min(800, parentW));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  // ensure canvas CSS size is square (use width as reference)
-  canvas.style.width = rect.width + 'px';
-  canvas.style.height = rect.width + 'px';
-  // set backing store size for high-DPI
-  canvas.width = Math.floor(rect.width * dpr);
-  canvas.height = Math.floor(rect.width * dpr);
-  // reset transform so 1 unit in canvas space == 1 CSS pixel
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  canvas.style.width = cssSize + 'px';
+  canvas.style.height = cssSize + 'px';
+  // backing buffer in device pixels
+  canvas.width = Math.floor(cssSize * dpr);
+  canvas.height = Math.floor(cssSize * dpr);
+  // use identity transform so canvas.width/height are actual drawing pixels
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
