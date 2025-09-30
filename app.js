@@ -219,37 +219,52 @@ function initMap(){
       attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
 
+    // add RainViewer overlay (infrared/radar) using latest available frames if possible
+    (async () => {
+      try {
+        const metaResp = await fetchWithCors('https://api.rainviewer.com/public/weather-maps.json');
+        const meta = await metaResp.json();
+        const radar = (meta.radar && meta.radar[0]) || null;
+        if (radar && radar.past && radar.past.length){
+          const latest = radar.past[radar.past.length - 1];
+          const tileUrlTemplate = `https://tilecache.rainviewer.com/v2/radar/${latest.time}/{z}/{x}/{y}/2/1.png`;
+          L.tileLayer(tileUrlTemplate, { opacity: 0.55, pane: 'overlayPane' }).addTo(map);
+        }
+      } catch(e){ /* ignore overlay failures */ }
+    })();
+    
     // show a crosshair marker for the simulation center
     const cross = L.circleMarker(map.getCenter(), { radius: 6, color: '#ff6666', weight: 2, fillOpacity: 0.4 });
     cross.addTo(map);
-
+    
     function updateCrossAt(latlng){
       cross.setLatLng(latlng);
       simulationParams.mapCenter = { lat: latlng.lat, lng: latlng.lng };
       simulationParams.mapZoom = map.getZoom();
-      // map bounds to normalized canvas coords: map bounds define 0..1
+      // normalize: x = (lng - sw.lng)/(ne.lng - sw.lng), y = (ne.lat - lat)/(ne.lat - sw.lat)
       const bounds = map.getBounds();
       const sw = bounds.getSouthWest();
       const ne = bounds.getNorthEast();
-      // normalize: x = (lng - sw.lng)/(ne.lng - sw.lng), y = (ne.lat - lat)/(ne.lat - sw.lat)
       const nx = (latlng.lng - sw.lng) / (ne.lng - sw.lng || 1);
       const ny = (ne.lat - latlng.lat) / (ne.lat - sw.lat || 1);
       simulationParams.center.x = clamp(nx, 0.0, 1.0);
       simulationParams.center.y = clamp(ny, 0.0, 1.0);
       aiOutput.textContent = `Map center set: ${latlng.lat.toFixed(3)}, ${latlng.lng.toFixed(3)}\nSimulation center (normalized): ${simulationParams.center.x.toFixed(3)}, ${simulationParams.center.y.toFixed(3)}\n\n` + aiOutput.textContent;
+      // fetch close-up tile for this latlng to use as canvas source
+      fetchCloseupTile(latlng.lat, latlng.lng, Math.max(3, Math.min(6, map.getZoom()+1)));
     }
-
+    
     // click to set center
     map.on('click', (ev) => {
       updateCrossAt(ev.latlng);
     });
-
+    
     // keep crosshair in sync when map moves to reflect current map center
     map.on('moveend', () => {
       const c = map.getCenter();
       updateCrossAt(c);
     });
-
+    
     // initialize cross at initial center
     updateCrossAt(map.getCenter());
     mapReady = true;
@@ -258,6 +273,64 @@ function initMap(){
   }
 }
 initMap();
+
+// helper: convert lat/lng to tile x,y at zoom
+function latLngToTile(lat, lon, z){
+  const latRad = lat * Math.PI / 180;
+  const n = Math.pow(2, z);
+  const x = Math.floor((lon + 180) / 360 * n);
+  const y = Math.floor((1 - Math.log(Math.tan(latRad) + 1/Math.cos(latRad)) / Math.PI) / 2 * n);
+  return { x, y, z };
+}
+
+// fetch a single RainViewer tile for the given lat/lng and set it as the canvas source
+async function fetchCloseupTile(lat, lon, zoomLevel = 5){
+  try {
+    status.textContent = 'Fetching close-up tile...';
+    // use metadata to pick latest frame if available
+    let frameTime = null;
+    try {
+      const metaResp = await fetchWithCors('https://api.rainviewer.com/public/weather-maps.json');
+      const meta = await metaResp.json();
+      const radar = (meta.radar && meta.radar[0]) || null;
+      if (radar && radar.past && radar.past.length) frameTime = radar.past[radar.past.length-1].time;
+    } catch(e){ /* ignore */ }
+    const t = latLngToTile(lat, lon, zoomLevel);
+    // if frameTime not available, fall back to RainViewer static radar 0 (may show nothing)
+    const timeSegment = frameTime ? frameTime : 0;
+    const tileUrl = `https://tilecache.rainviewer.com/v2/radar/${timeSegment}/${t.z}/${t.x}/${t.y}/2/1.png`;
+    // fetch with CORS helper and set tileImg
+    try {
+      const resp = await fetchWithCors(tileUrl);
+      const blob = await resp.blob();
+      const obj = URL.createObjectURL(blob);
+      tileImg = new Image();
+      tileImg.crossOrigin = 'anonymous';
+      await new Promise((res, rej) => {
+        tileImg.onload = () => { URL.revokeObjectURL(obj); res(); };
+        tileImg.onerror = () => { URL.revokeObjectURL(obj); rej(); };
+        tileImg.src = obj;
+      });
+      status.textContent = 'Close-up loaded';
+    } catch (err){
+      // fallback to procedural if tile fetch fails
+      console.warn('close-up tile failed', err);
+      status.textContent = 'Close-up fallback';
+      const s = 512;
+      const off = document.createElement('canvas');
+      off.width = off.height = s;
+      const octx = off.getContext('2d');
+      const g = octx.createLinearGradient(0,0,s,s);
+      g.addColorStop(0, '#081428'); g.addColorStop(0.6, '#002042'); g.addColorStop(1, '#001028');
+      octx.fillStyle = g; octx.fillRect(0,0,s,s);
+      tileImg = new Image();
+      tileImg.src = off.toDataURL();
+    }
+  } catch(e){
+    console.error(e);
+    status.textContent = 'Error fetching close-up';
+  }
+}
 
 // MAIN: fetch realtime frames and ask AI to analyze them to refine simulation params
 btn.addEventListener('click', async () => {
