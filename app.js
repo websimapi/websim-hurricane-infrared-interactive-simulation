@@ -139,12 +139,66 @@ function resizeCanvas(){
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
 
-// load a default sample tile (RainViewer infra-like tile index fallback)
-// Use a low-res tile so no API key required
+// add: CORS-aware fetch helper available to all loaders
+async function fetchWithCors(url, opts = {}) {
+  try {
+    const resp = await fetch(url, opts);
+    if (!resp.ok) throw new Error('Network response not ok');
+    return resp;
+  } catch (err) {
+    const proxy = 'https://api.allorigins.win/raw?url=';
+    const proxied = proxy + encodeURIComponent(url);
+    const resp2 = await fetch(proxied, opts);
+    if (!resp2.ok) throw new Error('Proxy fetch failed');
+    return resp2;
+  }
+}
+
+// replace loadDefaultTile with CORS-safe attempt to choose a real frame or fallback to a simple generated pattern
 function loadDefaultTile(){
-  // fallback PNG (tile coordinates are arbitrary but the tile server returns images)
-  tileImg.crossOrigin = "anonymous";
-  tileImg.src = 'https://tilecache.rainviewer.com/v2/radar/0/0/0/0/0.png';
+  (async () => {
+    try {
+      // try to get metadata and pick a recent frame
+      const metaResp = await fetchWithCors('https://api.rainviewer.com/public/weather-maps.json');
+      const meta = await metaResp.json();
+      const radar = (meta.radar && meta.radar[0]) || null;
+      let tileUrl = 'https://tilecache.rainviewer.com/v2/radar/0/0/0/0/0.png';
+      if (radar && (radar.past || []).length){
+        const frames = radar.past;
+        const latest = frames[frames.length - 1];
+        tileUrl = `https://tilecache.rainviewer.com/v2/radar/${latest.time}/0/0/0/1/1.png`;
+      }
+      // fetch via CORS helper, convert to blob URL for image
+      const imgResp = await fetchWithCors(tileUrl, { mode: 'cors' });
+      const blob = await imgResp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      tileImg = new Image();
+      tileImg.crossOrigin = 'anonymous';
+      await new Promise((res, rej) => {
+        tileImg.onload = () => { URL.revokeObjectURL(objUrl); res(); };
+        tileImg.onerror = (e) => { URL.revokeObjectURL(objUrl); rej(e); };
+        tileImg.src = objUrl;
+      });
+    } catch (err) {
+      // fallback: draw a procedural pattern into an offscreen canvas to use as the tile image
+      const s = 512;
+      const off = document.createElement('canvas');
+      off.width = off.height = s;
+      const octx = off.getContext('2d');
+      // simple procedural cold-core look
+      const g = octx.createLinearGradient(0,0,s,s);
+      g.addColorStop(0, '#081428'); g.addColorStop(0.6, '#002042'); g.addColorStop(1, '#001028');
+      octx.fillStyle = g; octx.fillRect(0,0,s,s);
+      octx.fillStyle = 'rgba(255,255,255,0.03)';
+      for (let i=0;i<60;i++){
+        octx.beginPath();
+        octx.arc(s/2 + Math.cos(i)*s*0.2, s/2 + Math.sin(i)*s*0.18, 6 + (i%6), 0, Math.PI*2);
+        octx.fill();
+      }
+      tileImg = new Image();
+      tileImg.src = off.toDataURL();
+    }
+  })();
 }
 loadDefaultTile();
 
