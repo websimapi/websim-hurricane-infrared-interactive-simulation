@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Hurricane Infrared Simulation</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "nipplejs": "https://cdn.jsdelivr.net/npm/nipplejs@0.10.0/dist/nipplejs.min.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <h1>Hurricane Infrared — Interactive Simulation</h1>
+      <div class="controls">
+        <button id="btn-realtime">Fetch Realtime Data</button>
+        <label>
+          Intensity:
+          <input id="intensity" type="range" min="0" max="2" step="0.01" value="1">
+        </label>
+        <small id="status">Idle</small>
+      </div>
+    </header>
+
+    <section class="canvas-wrap">
+      <canvas id="ir-canvas" width="800" height="800" aria-label="Infrared hurricane simulation"></canvas>
+    </section>
+
+    <section class="info">
+      <h3>Derived parameters (AI-enhanced)</h3>
+      <pre id="ai-output">No data yet.</pre>
+    </section>
+
+    <footer>
+      <small>Data source: RainViewer public maps. AI analysis via integrated model.</small>
+    </footer>
+  </main>
+
+  <script type="module" src="app.js"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body>
+</html>
+

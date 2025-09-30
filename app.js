@@ -1,0 +1,275 @@
+// Simple hurricane infrared simulation with realtime fetch and AI enhancement.
+// Uses RainViewer public API for tiles and the websim global object (if present) for AI analysis.
+
+// ...existing code... (none; new file contents below)
+
+const canvas = document.getElementById('ir-canvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+const btn = document.getElementById('btn-realtime');
+const status = document.getElementById('status');
+const aiOutput = document.getElementById('ai-output');
+const intensityInput = document.getElementById('intensity');
+
+let tileImg = new Image();
+let animId = null;
+let simulationParams = {
+  center: { x: 0.5, y: 0.45 }, // normalized canvas coordinates
+  eyewallRadius: 0.12,
+  rotationSpeed: 0.02, // radians/sec
+  coldCoreShift: 0.0,
+  intensity: 1.0
+};
+
+// helper: draw color-mapped tile into canvas with simple IR colormap
+function drawFrame(image, t) {
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0,0,w,h);
+
+  // draw the image centered and scaled to canvas
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.drawImage(image, 0, 0, w, h);
+  ctx.restore();
+
+  // get image data and apply simple color mapping (grayscale -> infrared palette)
+  let imgData = ctx.getImageData(0,0,w,h);
+  let d = imgData.data;
+  for (let i=0;i<d.length;i+=4){
+    // compute perceived brightness
+    const r = d[i], g = d[i+1], b = d[i+2];
+    // convert to luminance (0..255)
+    const lum = 0.299*r + 0.587*g + 0.114*b;
+    // map luminance to palette (cooler -> brighter = colder cloud tops)
+    const v = Math.pow(lum/255, 0.5) * simulationParams.intensity;
+    // simple palette: black->blue->purple->white
+    const col = irPalette(v);
+    d[i]=col[0]; d[i+1]=col[1]; d[i+2]=col[2];
+  }
+  ctx.putImageData(imgData,0,0);
+
+  // overlay dynamic eyewall ring and swirl particles to simulate rotation and wind
+  drawEyewallAndSwirl(t);
+}
+
+function irPalette(v){
+  // v in 0..1 -> return [r,g,b]
+  // subtle, no gaudy colors
+  if (v < 0.25) return [10,20,60];
+  if (v < 0.5) return [30,60,130];
+  if (v < 0.75) return [120,40,140];
+  return [240,240,255];
+}
+
+function drawEyewallAndSwirl(t){
+  const w = canvas.width, h = canvas.height;
+  const cx = simulationParams.center.x * w;
+  const cy = simulationParams.center.y * h;
+  const r = simulationParams.eyewallRadius * Math.min(w,h);
+
+  // soft glowing eyewall
+  const grad = ctx.createRadialGradient(cx,cy,r*0.6,cx,cy,r*2);
+  grad.addColorStop(0, 'rgba(255,255,255,0.035)');
+  grad.addColorStop(0.6, 'rgba(255,80,120,0.02)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx,cy,r*1.6,0,Math.PI*2);
+  ctx.fill();
+
+  // ring
+  ctx.beginPath();
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+  ctx.lineWidth = Math.max(1, Math.min(6, r*0.02));
+  ctx.arc(cx,cy,r,0,Math.PI*2);
+  ctx.stroke();
+
+  // swirling particles: a few arcs based on rotationSpeed
+  const count = 80;
+  for (let i=0;i<count;i++){
+    const a = (i / count) * Math.PI*2 + t * simulationParams.rotationSpeed * (1 + (i%5)*0.02);
+    const dist = r * (0.6 + 0.8 * Math.sin(i*3 + t*0.3 + simulationParams.coldCoreShift));
+    const x = cx + Math.cos(a) * dist;
+    const y = cy + Math.sin(a) * dist * 0.9;
+    const alpha = 0.07 + 0.08 * Math.abs(Math.sin(t*0.6 + i));
+    ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+    ctx.beginPath();
+    ctx.ellipse(x,y,2,1, Math.sin(a)*0.5,0,Math.PI*2);
+    ctx.fill();
+  }
+}
+
+let lastTime = performance.now();
+function animate(now){
+  const dt = (now - lastTime) / 1000;
+  lastTime = now;
+  const t = now / 1000;
+
+  if (tileImg.complete && tileImg.naturalWidth !== 0){
+    drawFrame(tileImg, t);
+  } else {
+    // placeholder: gradient background if tile not loaded
+    const g = ctx.createLinearGradient(0,0,0,canvas.height);
+    g.addColorStop(0, '#001020');
+    g.addColorStop(1, '#002030');
+    ctx.fillStyle = g;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+  }
+
+  animId = requestAnimationFrame(animate);
+}
+
+// start animation
+animId = requestAnimationFrame(animate);
+
+// responsive canvas sizing
+function resizeCanvas(){
+  const rect = canvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.floor(rect.width * dpr);
+  canvas.height = Math.floor(rect.width * dpr); // keep square
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// load a default sample tile (RainViewer infra-like tile index fallback)
+// Use a low-res tile so no API key required
+function loadDefaultTile(){
+  // fallback PNG (tile coordinates are arbitrary but the tile server returns images)
+  tileImg.crossOrigin = "anonymous";
+  tileImg.src = 'https://tilecache.rainviewer.com/v2/radar/0/0/0/0/0.png';
+}
+loadDefaultTile();
+
+// bind intensity control
+intensityInput.addEventListener('input', (e) => {
+  simulationParams.intensity = parseFloat(e.target.value);
+});
+
+// MAIN: fetch realtime frames and ask AI to analyze them to refine simulation params
+btn.addEventListener('click', async () => {
+  status.textContent = 'Fetching data...';
+  try {
+    // 1) Get RainViewer map metadata
+    const metaResp = await fetch('https://api.rainviewer.com/public/weather-maps.json');
+    const meta = await metaResp.json();
+
+    // find first radar layer with frames
+    const radar = (meta.radar && meta.radar[0]) || null;
+    if (!radar) throw new Error('No radar data in response');
+
+    // pick the latest infrared/radar frame (last)
+    const frames = radar.past || [];
+    if (frames.length === 0) throw new Error('No frames available');
+
+    const latest = frames[frames.length - 1];
+    const time = latest.time;
+
+    // form tile URL for a large tile we can stretch
+    const tileUrl = `https://tilecache.rainviewer.com/v2/radar/${time}/0/0/0/1/1.png`;
+
+    status.textContent = 'Loading latest tile...';
+
+    // 2) load the tile image
+    await new Promise((res,rej) => {
+      tileImg = new Image();
+      tileImg.crossOrigin = 'anonymous';
+      tileImg.onload = () => res();
+      tileImg.onerror = (e) => rej(e);
+      tileImg.src = tileUrl;
+    });
+
+    status.textContent = 'Analyzing with AI...';
+
+    // 3) Use the websim AI chat (if available) to analyze metadata and suggest parameters.
+    // Provide the model with a short summary and ask for center, eyewall radius, rotation speed estimate.
+    let aiText = 'AI not available in environment.';
+    if (typeof websim !== 'undefined' && websim.chat && typeof websim.chat.completions.create === 'function'){
+      try {
+        // prepare a concise description for the model
+        const userPrompt = `
+Analyze RainViewer radar metadata and produce a JSON with:
+{
+  "center": {"x": number (0..1), "y": number (0..1)},
+  "eyewallRadius": number (0..0.5), // fraction of canvas min dimension
+  "rotationSpeed": number (radians_per_second),
+  "coldCoreShift": number (0..1), // small bias for particle motion
+  "notes": string
+}
+Context: Frames available: ${frames.length}. Latest frame timestamp: ${time}.
+Constraints: Respond only with valid JSON.
+`;
+
+        const conv = [
+          { role: 'user', content: userPrompt }
+        ];
+
+        const completion = await websim.chat.completions.create({
+          messages: conv,
+        });
+
+        aiText = completion.content;
+
+        // parse JSON (guarded)
+        let parsed = null;
+        try {
+          parsed = JSON.parse(aiText);
+        } catch (err){
+          // fallback: simple heuristics if AI output not JSON
+        }
+
+        if (parsed){
+          // apply to simulation. Clamp sensible ranges
+          if (parsed.center){
+            simulationParams.center.x = clamp(parsed.center.x, 0.2, 0.8);
+            simulationParams.center.y = clamp(parsed.center.y, 0.2, 0.8);
+          }
+          if (typeof parsed.eyewallRadius === 'number'){
+            simulationParams.eyewallRadius = clamp(parsed.eyewallRadius, 0.04, 0.35);
+          }
+          if (typeof parsed.rotationSpeed === 'number'){
+            simulationParams.rotationSpeed = clamp(parsed.rotationSpeed, 0.002, 0.6);
+          }
+          if (typeof parsed.coldCoreShift === 'number'){
+            simulationParams.coldCoreShift = clamp(parsed.coldCoreShift, -2, 2);
+          }
+        } else {
+          // simple fallback heuristics
+          simulationParams.center.x = 0.5;
+          simulationParams.center.y = 0.45;
+          simulationParams.eyewallRadius = 0.12 + Math.min(0.12, frames.length * 0.002);
+          simulationParams.rotationSpeed = 0.02 + Math.min(0.06, frames.length * 0.0005);
+          simulationParams.coldCoreShift = 0.0;
+        }
+
+      } catch (aiErr){
+        aiText = `AI call failed: ${aiErr.message}`;
+        // fallback heuristics
+        simulationParams.center.x = 0.5;
+        simulationParams.center.y = 0.45;
+        simulationParams.eyewallRadius = 0.12;
+        simulationParams.rotationSpeed = 0.02;
+        simulationParams.coldCoreShift = 0.0;
+      }
+    } else {
+      aiText = 'websim AI not present — using local heuristics.';
+      // local heuristic based on available frames count and timestamp
+      simulationParams.center.x = 0.5;
+      simulationParams.center.y = 0.45;
+      simulationParams.eyewallRadius = 0.12 + Math.min(0.12, frames.length * 0.002);
+      simulationParams.rotationSpeed = 0.02 + Math.min(0.06, frames.length * 0.0005);
+      simulationParams.coldCoreShift = 0.0;
+    }
+
+    aiOutput.textContent = `Suggested parameters:\n${JSON.stringify(simulationParams, null, 2)}\n\nAI output:\n${aiText}`;
+
+    status.textContent = 'Simulation updated';
+  } catch (err){
+    console.error(err);
+    status.textContent = `Error: ${err.message}`;
+    aiOutput.textContent = String(err);
+  }
+});
+
+function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+
