@@ -227,8 +227,15 @@ function initMap(){
         const radar = (meta.radar && meta.radar[0]) || null;
         if (radar && radar.past && radar.past.length){
           const latest = radar.past[radar.past.length - 1];
-          const tileUrlTemplate = `https://tilecache.rainviewer.com/v2/radar/${latest.time}/{z}/{x}/{y}/2/1.png`;
-          L.tileLayer(tileUrlTemplate, { opacity: 0.55, pane: 'overlayPane' }).addTo(map);
+          const baseTemplate = `https://tilecache.rainviewer.com/v2/radar/${latest.time}/{z}/{x}/{y}/2/1.png`;
+          // create a TileLayer that proxies each tile request through AllOrigins to avoid CORS issues
+          const ProxyTile = L.TileLayer.extend({
+            getTileUrl: function(coords){
+              const url = baseTemplate.replace('{z}', coords.z).replace('{x}', coords.x).replace('{y}', coords.y);
+              return 'https://api.allorigins.win/raw?url=' + encodeURIComponent(url);
+            }
+          });
+          new ProxyTile({ opacity: 0.55, pane: 'overlayPane' }).addTo(map);
         }
       } catch(e){ /* ignore overlay failures */ }
     })();
