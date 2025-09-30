@@ -126,8 +126,14 @@ animId = requestAnimationFrame(animate);
 function resizeCanvas(){
   const rect = canvas.getBoundingClientRect();
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  // ensure canvas CSS size is square (use width as reference)
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.width + 'px';
+  // set backing store size for high-DPI
   canvas.width = Math.floor(rect.width * dpr);
-  canvas.height = Math.floor(rect.width * dpr); // keep square
+  canvas.height = Math.floor(rect.width * dpr);
+  // reset transform so 1 unit in canvas space == 1 CSS pixel
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
@@ -272,4 +278,3 @@ Constraints: Respond only with valid JSON.
 });
 
 function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
-
